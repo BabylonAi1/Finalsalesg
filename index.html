@@ -1,0 +1,1378 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Chess</title>
+<style>
+  :root {
+    --light: #ebecd0;
+    --dark:  #779556;
+    --select: #f6f669;
+    --last: rgba(255, 255, 51, 0.45);
+    --check-glow: #e74c3c;
+    --bg: #161616;
+    --panel: #232323;
+    --text: #eaeaea;
+    --accent: #4a90e2;
+    --board-size: min(82vmin, 600px);
+  }
+  * { box-sizing: border-box; }
+  html, body { -webkit-font-smoothing: antialiased; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background: radial-gradient(ellipse at top, #1f1f1f 0%, #0e0e0e 100%);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+    gap: 28px;
+    flex-wrap: wrap;
+  }
+  h1 {
+    margin: 0 0 14px 0;
+    font-size: 22px;
+    letter-spacing: 3px;
+    font-weight: 300;
+    color: #d8d8d8;
+  }
+  .game { display: flex; flex-direction: column; align-items: center; }
+
+  .board-wrap {
+    position: relative;
+    display: grid;
+    grid-template-columns: 22px auto;
+    grid-template-rows: auto 22px;
+    gap: 4px;
+  }
+  .ranks, .files {
+    display: flex;
+    color: #777;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.5px;
+    user-select: none;
+  }
+  .ranks {
+    flex-direction: column;
+    justify-content: space-around;
+    align-items: center;
+    grid-row: 1; grid-column: 1;
+  }
+  .files {
+    grid-row: 2; grid-column: 2;
+    justify-content: space-around;
+    align-items: center;
+  }
+
+  .board {
+    position: relative;
+    grid-row: 1; grid-column: 2;
+    width: var(--board-size);
+    height: var(--board-size);
+    border-radius: 6px;
+    overflow: hidden;
+    box-shadow:
+      0 30px 60px -20px rgba(0, 0, 0, 0.7),
+      0 16px 36px -10px rgba(0, 0, 0, 0.55),
+      0 0 0 1px rgba(255, 255, 255, 0.04) inset;
+  }
+  .squares-layer, .pieces-layer, .indicators-layer {
+    position: absolute;
+    inset: 0;
+  }
+  .squares-layer {
+    display: grid;
+    grid-template-columns: repeat(8, 1fr);
+    grid-template-rows: repeat(8, 1fr);
+  }
+  .pieces-layer { pointer-events: none; }
+  .indicators-layer { pointer-events: none; z-index: 3; }
+
+  .sq {
+    position: relative;
+    cursor: pointer;
+    transition: background-color 0.18s ease;
+  }
+  .sq.light { background: var(--light); }
+  .sq.dark  { background: var(--dark); }
+  .sq.last-move::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: var(--last);
+    pointer-events: none;
+  }
+  .sq.selected {
+    background: linear-gradient(180deg, #f7e377, #e9c84a) !important;
+    box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.4);
+  }
+  .sq.in-check {
+    background: radial-gradient(circle, rgba(231, 76, 60, 0.95), rgba(180, 30, 30, 0.65)) !important;
+    animation: pulseCheck 1.6s ease-in-out infinite;
+  }
+  @keyframes pulseCheck {
+    0%, 100% { box-shadow: inset 0 0 8px rgba(231, 76, 60, 0.4); }
+    50%      { box-shadow: inset 0 0 24px rgba(231, 76, 60, 0.85); }
+  }
+
+  .piece {
+    position: absolute;
+    width: 12.5%;
+    height: 12.5%;
+    top: 0; left: 0;
+    transform: translate(0, 0);
+    transition:
+      transform 0.28s cubic-bezier(0.45, 0.05, 0.2, 1),
+      opacity 0.28s ease;
+    pointer-events: auto;
+    cursor: pointer;
+    z-index: 2;
+    will-change: transform;
+  }
+  .piece.moving { z-index: 5; }
+  .piece-inner {
+    width: 100%;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition:
+      transform 0.16s cubic-bezier(0.4, 0, 0.2, 1),
+      filter 0.18s ease;
+    filter:
+      drop-shadow(0 2px 1px rgba(0, 0, 0, 0.35))
+      drop-shadow(0 4px 6px rgba(0, 0, 0, 0.3));
+  }
+  .piece-inner svg {
+    width: 92%;
+    height: 92%;
+    display: block;
+    overflow: visible;
+  }
+  .piece:hover .piece-inner {
+    transform: scale(1.07) translateY(-1px);
+    filter:
+      drop-shadow(0 3px 2px rgba(0, 0, 0, 0.45))
+      drop-shadow(0 8px 14px rgba(0, 0, 0, 0.55));
+  }
+  .piece.selected .piece-inner {
+    transform: scale(1.08) translateY(-1px);
+    filter:
+      drop-shadow(0 3px 2px rgba(0, 0, 0, 0.45))
+      drop-shadow(0 0 14px rgba(246, 200, 60, 0.85));
+  }
+  .piece.captured {
+    opacity: 0;
+    pointer-events: none;
+    z-index: 1;
+  }
+  .piece.captured .piece-inner {
+    transform: scale(0.45) rotate(12deg);
+    filter: drop-shadow(0 0 8px rgba(0, 0, 0, 0.6));
+  }
+  .piece.appearing .piece-inner {
+    animation: pieceAppear 0.35s cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
+  @keyframes pieceAppear {
+    0%   { transform: scale(0.3); opacity: 0; }
+    100% { transform: scale(1);   opacity: 1; }
+  }
+
+  .move-indicator {
+    position: absolute;
+    width: 12.5%;
+    height: 12.5%;
+    top: 0; left: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    pointer-events: none;
+    animation: indicatorPop 0.18s ease-out;
+  }
+  @keyframes indicatorPop {
+    0%   { transform: var(--final-transform) scale(0.4); opacity: 0; }
+    100% { transform: var(--final-transform) scale(1);   opacity: 1; }
+  }
+  .move-indicator::after {
+    content: '';
+    display: block;
+    width: 30%;
+    height: 30%;
+    border-radius: 50%;
+    background: radial-gradient(circle, rgba(20, 20, 20, 0.45) 0%, rgba(20, 20, 20, 0.25) 100%);
+  }
+  .move-indicator.capture::after {
+    width: 92%;
+    height: 92%;
+    background: transparent;
+    border: 4px solid rgba(20, 20, 20, 0.4);
+    border-radius: 50%;
+    box-sizing: border-box;
+  }
+
+  .panel {
+    background: linear-gradient(180deg, #2a2a2a, #202020);
+    padding: 18px 20px;
+    border-radius: 10px;
+    width: 290px;
+    box-shadow:
+      0 20px 50px -15px rgba(0, 0, 0, 0.7),
+      0 0 0 1px rgba(255, 255, 255, 0.04) inset;
+  }
+  .status {
+    font-size: 14px;
+    font-weight: 500;
+    margin-bottom: 14px;
+    padding: 11px 13px;
+    background: #181818;
+    border-radius: 6px;
+    border-left: 3px solid var(--accent);
+    transition: border-color 0.2s ease;
+  }
+  .status.check    { border-left-color: var(--check-glow); }
+  .status.over     { border-left-color: #2ecc71; }
+  .status.thinking { border-left-color: #f39c12; font-style: italic; opacity: 0.85; }
+
+  .ai-config {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-bottom: 14px;
+    padding: 12px;
+    background: #181818;
+    border-radius: 6px;
+  }
+  .ai-config label {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 12px;
+    color: #999;
+    gap: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
+  }
+  .ai-config select {
+    background: #2c2c2c;
+    color: #eee;
+    border: 1px solid #3a3a3a;
+    padding: 5px 8px;
+    border-radius: 4px;
+    font-size: 12px;
+    cursor: pointer;
+    flex: 1;
+    max-width: 140px;
+    text-transform: none;
+  }
+  .ai-config select:hover { border-color: #555; }
+  .ai-config select:focus { outline: none; border-color: var(--accent); }
+
+  .controls { display: flex; gap: 8px; margin-bottom: 14px; flex-wrap: wrap; }
+  button {
+    background: linear-gradient(180deg, #5aa1ee, #4382d6);
+    color: white;
+    border: none;
+    padding: 8px 14px;
+    border-radius: 5px;
+    cursor: pointer;
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.3px;
+    text-transform: uppercase;
+    transition: transform 0.1s ease, box-shadow 0.15s ease, background 0.15s ease;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
+  }
+  button:hover { transform: translateY(-1px); box-shadow: 0 4px 10px rgba(0, 0, 0, 0.4); }
+  button:active { transform: translateY(0); }
+  button:disabled { background: #444; cursor: not-allowed; transform: none; box-shadow: none; }
+  button.secondary {
+    background: linear-gradient(180deg, #4a4a4a, #3a3a3a);
+  }
+  button.secondary:hover { background: linear-gradient(180deg, #555, #444); }
+
+  .captured { margin-bottom: 14px; }
+  .captured-row {
+    min-height: 30px;
+    padding: 5px 8px;
+    background: #181818;
+    border-radius: 4px;
+    margin-bottom: 4px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1px;
+  }
+  .cap-piece {
+    display: inline-block;
+    width: 22px;
+    height: 22px;
+    flex-shrink: 0;
+  }
+  .cap-piece svg { width: 100%; height: 100%; }
+  .captured-label {
+    font-size: 10px;
+    color: #777;
+    margin-bottom: 3px;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+  }
+
+  .moves-wrap { max-height: 220px; overflow-y: auto; background: #181818; border-radius: 6px; padding: 10px; }
+  .moves-wrap::-webkit-scrollbar { width: 6px; }
+  .moves-wrap::-webkit-scrollbar-track { background: #181818; }
+  .moves-wrap::-webkit-scrollbar-thumb { background: #3a3a3a; border-radius: 3px; }
+  .moves-label {
+    font-size: 10px;
+    color: #777;
+    margin-bottom: 8px;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+  }
+  .moves {
+    display: grid;
+    grid-template-columns: 28px 1fr 1fr;
+    font-family: "SF Mono", Menlo, monospace;
+    font-size: 12px;
+    gap: 3px 8px;
+  }
+  .moves .num { color: #666; }
+  .moves .mv { padding: 1px 4px; border-radius: 2px; color: #cfcfcf; }
+  .moves .mv:hover { background: #2a2a2a; }
+
+  .modal-bg {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.75);
+    backdrop-filter: blur(6px);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    z-index: 100;
+  }
+  .modal-bg.show { display: flex; animation: fadeIn 0.2s ease; }
+  @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+  .modal {
+    background: linear-gradient(180deg, #2c2c2c, #1f1f1f);
+    padding: 22px 24px;
+    border-radius: 10px;
+    text-align: center;
+    box-shadow: 0 20px 60px rgba(0, 0, 0, 0.7);
+  }
+  .modal h3 { margin: 0 0 16px 0; font-size: 14px; letter-spacing: 1px; text-transform: uppercase; color: #aaa; font-weight: 500; }
+  .promo-options { display: flex; gap: 10px; }
+  .promo-options button {
+    width: 70px;
+    height: 70px;
+    background: linear-gradient(180deg, #3a3a3a, #2a2a2a);
+    padding: 6px;
+    text-transform: none;
+    letter-spacing: 0;
+    transition: background 0.15s ease, transform 0.1s ease;
+  }
+  .promo-options button:hover {
+    background: linear-gradient(180deg, var(--accent), #357abd);
+    transform: translateY(-2px);
+  }
+  .promo-options button svg { width: 100%; height: 100%; filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.4)); }
+
+  @media (max-width: 760px) {
+    body { padding: 12px; gap: 16px; }
+    .panel { width: 100%; max-width: 480px; }
+    :root { --board-size: min(92vw, 480px); }
+  }
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <linearGradient id="whiteFill" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%"   stop-color="#ffffff"/>
+      <stop offset="55%"  stop-color="#f0f0ee"/>
+      <stop offset="100%" stop-color="#c4c4c0"/>
+    </linearGradient>
+    <linearGradient id="blackFill" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%"   stop-color="#454545"/>
+      <stop offset="55%"  stop-color="#262626"/>
+      <stop offset="100%" stop-color="#0a0a0a"/>
+    </linearGradient>
+  </defs>
+</svg>
+
+<div class="game">
+  <h1>♔ &nbsp;C H E S S&nbsp; ♚</h1>
+  <div class="board-wrap">
+    <div class="ranks" id="ranks"></div>
+    <div class="board" id="board">
+      <div class="squares-layer" id="squaresLayer"></div>
+      <div class="pieces-layer" id="piecesLayer"></div>
+      <div class="indicators-layer" id="indicatorsLayer"></div>
+    </div>
+    <div class="files" id="files"></div>
+  </div>
+</div>
+
+<div class="panel">
+  <div class="status" id="status">White to move</div>
+
+  <div class="ai-config">
+    <label>
+      <span>AI Opponent</span>
+      <select id="aiDifficulty">
+        <option value="off">Off</option>
+        <option value="easy">Easy</option>
+        <option value="medium" selected>Medium</option>
+        <option value="hard">Hard</option>
+      </select>
+    </label>
+    <label>
+      <span>AI plays</span>
+      <select id="aiSide">
+        <option value="b" selected>Black</option>
+        <option value="w">White</option>
+      </select>
+    </label>
+  </div>
+
+  <div class="controls">
+    <button id="newGame">New Game</button>
+    <button id="undo" class="secondary">Undo</button>
+    <button id="flip" class="secondary">Flip</button>
+  </div>
+
+  <div class="captured">
+    <div class="captured-label">Captured by White</div>
+    <div class="captured-row" id="capByWhite"></div>
+    <div class="captured-label">Captured by Black</div>
+    <div class="captured-row" id="capByBlack"></div>
+  </div>
+
+  <div class="moves-wrap">
+    <div class="moves-label">Move History</div>
+    <div class="moves" id="moves"></div>
+  </div>
+</div>
+
+<div class="modal-bg" id="promoModal">
+  <div class="modal">
+    <h3>Choose Promotion</h3>
+    <div class="promo-options" id="promoOptions"></div>
+  </div>
+</div>
+
+<script>
+(() => {
+  // ---------- SVG piece definitions (silhouettes adapted from the
+  // open-source Cburnett set, originally from Wikimedia Commons). ----------
+  const PIECE_PATHS = {
+    K: `<path d="M 22.5,11.63 L 22.5,6" stroke-linejoin="miter"/>
+        <path d="M 20,8 L 25,8" stroke-linejoin="miter"/>
+        <path d="M 22.5,25 C 22.5,25 27,17.5 25.5,14.5 C 25.5,14.5 24.5,12 22.5,12 C 20.5,12 19.5,14.5 19.5,14.5 C 18,17.5 22.5,25 22.5,25" stroke-linecap="butt"/>
+        <path d="M 11.5,37 C 17,40.5 27,40.5 32.5,37 L 32.5,30 C 32.5,30 41.5,25.5 38.5,19.5 C 34.5,13 25,16 22.5,23.5 L 22.5,27 L 22.5,23.5 C 19,16 9.5,13 6.5,19.5 C 3.5,25.5 11.5,30 11.5,30 L 11.5,37 z"/>
+        <path d="M 11.5,30 C 17,27 27,27 32.5,30" fill="none"/>
+        <path d="M 11.5,33.5 C 17,30.5 27,30.5 32.5,33.5" fill="none"/>
+        <path d="M 11.5,37 C 17,34 27,34 32.5,37" fill="none"/>`,
+    Q: `<path d="M 9,26 C 17.5,24.5 30,24.5 36,26 L 38,14 L 31,25 L 30.7,10.9 L 25.5,24.5 L 22.5,9.5 L 19.5,24.5 L 14.3,10.9 L 14,25 L 7,14 L 9,26 z" stroke-linecap="butt"/>
+        <path d="M 9,26 C 9,28 10.5,28 11.5,30 C 12.5,31.5 12.5,31 12,33.5 C 10.5,34.5 11,36 11,36 C 9.5,37.5 11,38.5 11,38.5 C 17.5,39.5 27.5,39.5 34,38.5 C 34,38.5 35.5,37.5 34,36 C 34,36 34.5,34.5 33,33.5 C 32.5,31 32.5,31.5 33.5,30 C 34.5,28 36,28 36,26 C 27.5,24.5 17.5,24.5 9,26 z" stroke-linecap="butt"/>
+        <path d="M 11.5,30 C 15,29 30,29 33.5,30" fill="none"/>
+        <path d="M 12,33.5 C 18,32.5 27,32.5 33,33.5" fill="none"/>
+        <circle cx="6"    cy="12" r="2"/>
+        <circle cx="14"   cy="9"  r="2"/>
+        <circle cx="22.5" cy="8"  r="2"/>
+        <circle cx="31"   cy="9"  r="2"/>
+        <circle cx="39"   cy="12" r="2"/>`,
+    R: `<path d="M 9,39 L 36,39 L 36,36 L 9,36 L 9,39 z" stroke-linecap="butt"/>
+        <path d="M 12.5,32 L 14,29.5 L 31,29.5 L 32.5,32 L 12.5,32 z" stroke-linecap="butt"/>
+        <path d="M 12,36 L 12,32 L 33,32 L 33,36 L 12,36 z" stroke-linecap="butt"/>
+        <path d="M 14,29.5 L 14,16.5 L 31,16.5 L 31,29.5 L 14,29.5 z" stroke-linecap="butt" stroke-linejoin="miter"/>
+        <path d="M 14,16.5 L 11,14 L 34,14 L 31,16.5 L 14,16.5 z" stroke-linecap="butt"/>
+        <path d="M 11,14 L 11,9 L 15,9 L 15,11 L 20,11 L 20,9 L 25,9 L 25,11 L 30,11 L 30,9 L 34,9 L 34,14 L 11,14 z" stroke-linecap="butt"/>
+        <path d="M 12,35.5 L 33,35.5" fill="none" stroke-linejoin="miter" stroke-width="1"/>
+        <path d="M 13,31.5 L 32,31.5" fill="none" stroke-linejoin="miter" stroke-width="1"/>
+        <path d="M 14,29.5 L 31,29.5" fill="none" stroke-linejoin="miter" stroke-width="1"/>
+        <path d="M 14,16.5 L 31,16.5" fill="none" stroke-linejoin="miter" stroke-width="1"/>
+        <path d="M 11,14 L 34,14" fill="none" stroke-linejoin="miter" stroke-width="1"/>`,
+    B: `<g stroke-linecap="butt">
+          <path d="M 9,36 C 12.39,35.03 19.11,36.43 22.5,34 C 25.89,36.43 32.61,35.03 36,36 C 36,36 37.65,36.54 39,38 C 38.32,38.97 37.35,38.99 36,38.5 C 32.61,37.53 25.89,38.96 22.5,37.5 C 19.11,38.96 12.39,37.53 9,38.5 C 7.646,38.99 6.677,38.97 6,38 C 7.354,36.06 9,36 9,36 z"/>
+          <path d="M 15,32 C 17.5,34.5 27.5,34.5 30,32 C 30.5,30.5 30,30 30,30 C 30,27.5 27.5,26 27.5,26 C 33,24.5 33.5,14.5 22.5,10.5 C 11.5,14.5 12,24.5 17.5,26 C 17.5,26 15,27.5 15,30 C 15,30 14.5,30.5 15,32 z"/>
+          <path d="M 25 8 A 2.5 2.5 0 1 1 20,8 A 2.5 2.5 0 1 1 25 8 z"/>
+        </g>
+        <path d="M 17.5,26 L 27.5,26 M 15,30 L 30,30 M 22.5,15.5 L 22.5,20.5 M 20,18 L 25,18" fill="none" stroke-linejoin="miter"/>`,
+    P: `<path d="M 22.5,9 C 20.29,9 18.5,10.79 18.5,13 C 18.5,13.89 18.79,14.71 19.28,15.38 C 17.33,16.5 16,18.59 16,21 C 16,23.03 16.94,24.84 18.41,26.03 C 15.41,27.09 11,31.58 11,39.5 L 34,39.5 C 34,31.58 29.59,27.09 26.59,26.03 C 28.06,24.84 29,23.03 29,21 C 29,18.59 27.67,16.5 25.72,15.38 C 26.21,14.71 26.5,13.89 26.5,13 C 26.5,10.79 24.71,9 22.5,9 z"/>`
+  };
+
+  function svgFor(code) {
+    const isWhite = code[0] === 'w';
+    const type = code[1];
+    const fill = isWhite ? 'url(#whiteFill)' : 'url(#blackFill)';
+    const stroke = isWhite ? '#1a1a1a' : '#000';
+    const detail = isWhite ? '#1a1a1a' : '#f5f5f5';
+    let body;
+    if (type === 'N') {
+      body = `
+        <g fill="${fill}" stroke="${stroke}">
+          <path d="M 22,10 C 32.5,11 38.5,18 38,39 L 15,39 C 15,30 25,32.5 23,18"/>
+          <path d="M 24,18 C 24.38,20.91 18.45,25.37 16,27 C 13,29 13.18,31.34 11,31 C 9.958,30.06 12.41,27.96 11,28 C 10,28 11.19,29.23 10,30 C 9,30 5.997,31 6,26 C 6,24 12,14 12,14 C 12,14 13.89,12.1 14,10.5 C 13.27,9.506 13.5,8.5 13.5,7.5 C 14.5,6.5 16.5,10 16.5,10 L 18.5,10 C 18.5,10 19.28,8.008 21,7 C 22,7 22,10 22,10"/>
+        </g>
+        <path d="M 9.5,25.5 A 0.5,0.5 0 1 1 8.5,25.5 A 0.5,0.5 0 1 1 9.5,25.5 z" fill="${detail}" stroke="${detail}"/>
+        <path d="M 15,15.5 A 0.5,1.5 0 1 1 14,15.5 A 0.5,1.5 0 1 1 15,15.5 z" transform="matrix(0.866,0.5,-0.5,0.866,9.693,-5.173)" fill="${detail}" stroke="${detail}"/>`;
+    } else {
+      body = `<g fill="${fill}" stroke="${stroke}">${PIECE_PATHS[type]}</g>`;
+    }
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 45 45" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`;
+  }
+
+  // ---------- Constants ----------
+  const FILES = ['a','b','c','d','e','f','g','h'];
+  const PIECE_VALUE = { P: 100, N: 320, B: 330, R: 500, Q: 900, K: 20000 };
+  const PST = {
+    P: [
+      [ 0,  0,  0,  0,  0,  0,  0,  0],
+      [50, 50, 50, 50, 50, 50, 50, 50],
+      [10, 10, 20, 30, 30, 20, 10, 10],
+      [ 5,  5, 10, 25, 25, 10,  5,  5],
+      [ 0,  0,  0, 20, 20,  0,  0,  0],
+      [ 5, -5,-10,  0,  0,-10, -5,  5],
+      [ 5, 10, 10,-20,-20, 10, 10,  5],
+      [ 0,  0,  0,  0,  0,  0,  0,  0]
+    ],
+    N: [
+      [-50,-40,-30,-30,-30,-30,-40,-50],
+      [-40,-20,  0,  0,  0,  0,-20,-40],
+      [-30,  0, 10, 15, 15, 10,  0,-30],
+      [-30,  5, 15, 20, 20, 15,  5,-30],
+      [-30,  0, 15, 20, 20, 15,  0,-30],
+      [-30,  5, 10, 15, 15, 10,  5,-30],
+      [-40,-20,  0,  5,  5,  0,-20,-40],
+      [-50,-40,-30,-30,-30,-30,-40,-50]
+    ],
+    B: [
+      [-20,-10,-10,-10,-10,-10,-10,-20],
+      [-10,  0,  0,  0,  0,  0,  0,-10],
+      [-10,  0,  5, 10, 10,  5,  0,-10],
+      [-10,  5,  5, 10, 10,  5,  5,-10],
+      [-10,  0, 10, 10, 10, 10,  0,-10],
+      [-10, 10, 10, 10, 10, 10, 10,-10],
+      [-10,  5,  0,  0,  0,  0,  5,-10],
+      [-20,-10,-10,-10,-10,-10,-10,-20]
+    ],
+    R: [
+      [ 0,  0,  0,  0,  0,  0,  0,  0],
+      [ 5, 10, 10, 10, 10, 10, 10,  5],
+      [-5,  0,  0,  0,  0,  0,  0, -5],
+      [-5,  0,  0,  0,  0,  0,  0, -5],
+      [-5,  0,  0,  0,  0,  0,  0, -5],
+      [-5,  0,  0,  0,  0,  0,  0, -5],
+      [-5,  0,  0,  0,  0,  0,  0, -5],
+      [ 0,  0,  0,  5,  5,  0,  0,  0]
+    ],
+    Q: [
+      [-20,-10,-10, -5, -5,-10,-10,-20],
+      [-10,  0,  0,  0,  0,  0,  0,-10],
+      [-10,  0,  5,  5,  5,  5,  0,-10],
+      [ -5,  0,  5,  5,  5,  5,  0, -5],
+      [  0,  0,  5,  5,  5,  5,  0, -5],
+      [-10,  5,  5,  5,  5,  5,  0,-10],
+      [-10,  0,  5,  0,  0,  0,  0,-10],
+      [-20,-10,-10, -5, -5,-10,-10,-20]
+    ],
+    K: [
+      [-30,-40,-40,-50,-50,-40,-40,-30],
+      [-30,-40,-40,-50,-50,-40,-40,-30],
+      [-30,-40,-40,-50,-50,-40,-40,-30],
+      [-30,-40,-40,-50,-50,-40,-40,-30],
+      [-20,-30,-30,-40,-40,-30,-30,-20],
+      [-10,-20,-20,-20,-20,-20,-20,-10],
+      [ 20, 20,  0,  0,  0,  0, 20, 20],
+      [ 20, 30, 10,  0,  0, 10, 30, 20]
+    ]
+  };
+
+  // ---------- State ----------
+  let board, turn, castling, enPassant, halfmove, fullmove;
+  let history = [];
+  let moveLog = [];
+  let selected = null;
+  let legalForSelected = [];
+  let lastMove = null;
+  let flipped = false;
+  let pendingPromotion = null;
+  let aiDifficulty = 'medium';
+  let aiSide = 'b';
+  let aiThinking = false;
+  const aiOn = () => aiDifficulty !== 'off';
+
+  function initialPosition() {
+    return [
+      ['bR','bN','bB','bQ','bK','bB','bN','bR'],
+      ['bP','bP','bP','bP','bP','bP','bP','bP'],
+      [null,null,null,null,null,null,null,null],
+      [null,null,null,null,null,null,null,null],
+      [null,null,null,null,null,null,null,null],
+      [null,null,null,null,null,null,null,null],
+      ['wP','wP','wP','wP','wP','wP','wP','wP'],
+      ['wR','wN','wB','wQ','wK','wB','wN','wR']
+    ];
+  }
+
+  function newGame() {
+    board = initialPosition();
+    turn = 'w';
+    castling = { wK: true, wQ: true, bK: true, bQ: true };
+    enPassant = null;
+    halfmove = 0;
+    fullmove = 1;
+    history = [];
+    moveLog = [];
+    selected = null;
+    legalForSelected = [];
+    lastMove = null;
+    pendingPromotion = null;
+    aiThinking = false;
+    rebuildPieces();
+    render();
+    maybeTriggerAI();
+  }
+
+  // ---------- Helpers ----------
+  const inBounds = (r, c) => r >= 0 && r < 8 && c >= 0 && c < 8;
+  const colorOf = p => p ? p[0] : null;
+  const typeOf  = p => p ? p[1] : null;
+  const enemy   = c => c === 'w' ? 'b' : 'w';
+  const algebraic = (r, c) => FILES[c] + (8 - r);
+
+  function cloneBoard(b) { return b.map(row => row.slice()); }
+  function snapshot() {
+    return {
+      board: cloneBoard(board),
+      turn, castling: {...castling},
+      enPassant: enPassant ? [...enPassant] : null,
+      halfmove, fullmove,
+      lastMove: lastMove ? {...lastMove} : null,
+      moveLog: moveLog.slice()
+    };
+  }
+  function restore(s) {
+    board = cloneBoard(s.board);
+    turn = s.turn;
+    castling = {...s.castling};
+    enPassant = s.enPassant ? [...s.enPassant] : null;
+    halfmove = s.halfmove;
+    fullmove = s.fullmove;
+    lastMove = s.lastMove ? {...s.lastMove} : null;
+    moveLog = s.moveLog.slice();
+  }
+
+  // ---------- Move generation ----------
+  function pseudoMoves(r, c, b = board, ep = enPassant, cas = castling) {
+    const piece = b[r][c];
+    if (!piece) return [];
+    const color = colorOf(piece);
+    const type = typeOf(piece);
+    const moves = [];
+    const add = (tr, tc) => {
+      if (!inBounds(tr, tc)) return;
+      const target = b[tr][tc];
+      if (target && colorOf(target) === color) return;
+      moves.push({ from:[r,c], to:[tr,tc], capture: !!target });
+    };
+    const slide = (dr, dc) => {
+      let tr = r + dr, tc = c + dc;
+      while (inBounds(tr, tc)) {
+        const target = b[tr][tc];
+        if (target && colorOf(target) === color) break;
+        moves.push({ from:[r,c], to:[tr,tc], capture: !!target });
+        if (target) break;
+        tr += dr; tc += dc;
+      }
+    };
+    if (type === 'P') {
+      const dir = color === 'w' ? -1 : 1;
+      const startRow = color === 'w' ? 6 : 1;
+      const promoRow = color === 'w' ? 0 : 7;
+      if (inBounds(r+dir, c) && !b[r+dir][c]) {
+        if (r+dir === promoRow) {
+          for (const promo of ['Q','R','B','N']) moves.push({ from:[r,c], to:[r+dir,c], capture:false, promotion: promo });
+        } else {
+          moves.push({ from:[r,c], to:[r+dir,c], capture:false });
+          if (r === startRow && !b[r+2*dir][c]) moves.push({ from:[r,c], to:[r+2*dir,c], capture:false, doublePush:true });
+        }
+      }
+      for (const dc of [-1, 1]) {
+        const tr = r + dir, tc = c + dc;
+        if (!inBounds(tr, tc)) continue;
+        const target = b[tr][tc];
+        if (target && colorOf(target) !== color) {
+          if (tr === promoRow) {
+            for (const promo of ['Q','R','B','N']) moves.push({ from:[r,c], to:[tr,tc], capture:true, promotion: promo });
+          } else {
+            moves.push({ from:[r,c], to:[tr,tc], capture:true });
+          }
+        }
+        if (ep && ep[0] === tr && ep[1] === tc) moves.push({ from:[r,c], to:[tr,tc], capture:true, enPassant:true });
+      }
+    } else if (type === 'N') {
+      for (const [dr, dc] of [[-2,-1],[-2,1],[-1,-2],[-1,2],[1,-2],[1,2],[2,-1],[2,1]]) add(r+dr, c+dc);
+    } else if (type === 'B') {
+      for (const [dr, dc] of [[-1,-1],[-1,1],[1,-1],[1,1]]) slide(dr, dc);
+    } else if (type === 'R') {
+      for (const [dr, dc] of [[-1,0],[1,0],[0,-1],[0,1]]) slide(dr, dc);
+    } else if (type === 'Q') {
+      for (const [dr, dc] of [[-1,-1],[-1,1],[1,-1],[1,1],[-1,0],[1,0],[0,-1],[0,1]]) slide(dr, dc);
+    } else if (type === 'K') {
+      for (let dr = -1; dr <= 1; dr++) {
+        for (let dc = -1; dc <= 1; dc++) {
+          if (dr === 0 && dc === 0) continue;
+          add(r+dr, c+dc);
+        }
+      }
+      const homeRow = color === 'w' ? 7 : 0;
+      if (r === homeRow && c === 4 && !isAttacked(homeRow, 4, enemy(color), b)) {
+        if (cas[color+'K'] && !b[homeRow][5] && !b[homeRow][6]
+            && !isAttacked(homeRow, 5, enemy(color), b)
+            && !isAttacked(homeRow, 6, enemy(color), b)) {
+          moves.push({ from:[r,c], to:[homeRow,6], capture:false, castle:'K' });
+        }
+        if (cas[color+'Q'] && !b[homeRow][3] && !b[homeRow][2] && !b[homeRow][1]
+            && !isAttacked(homeRow, 3, enemy(color), b)
+            && !isAttacked(homeRow, 2, enemy(color), b)) {
+          moves.push({ from:[r,c], to:[homeRow,2], capture:false, castle:'Q' });
+        }
+      }
+    }
+    return moves;
+  }
+
+  function isAttacked(r, c, byColor, b) {
+    const pawnRow = byColor === 'w' ? r + 1 : r - 1;
+    for (const dc of [-1, 1]) {
+      if (inBounds(pawnRow, c+dc) && b[pawnRow][c+dc] === byColor + 'P') return true;
+    }
+    for (const [dr, dc] of [[-2,-1],[-2,1],[-1,-2],[-1,2],[1,-2],[1,2],[2,-1],[2,1]]) {
+      const tr = r+dr, tc = c+dc;
+      if (inBounds(tr, tc) && b[tr][tc] === byColor + 'N') return true;
+    }
+    for (let dr = -1; dr <= 1; dr++) {
+      for (let dc = -1; dc <= 1; dc++) {
+        if (dr === 0 && dc === 0) continue;
+        const tr = r+dr, tc = c+dc;
+        if (inBounds(tr, tc) && b[tr][tc] === byColor + 'K') return true;
+      }
+    }
+    for (const [dr, dc] of [[-1,0],[1,0],[0,-1],[0,1]]) {
+      let tr = r+dr, tc = c+dc;
+      while (inBounds(tr, tc)) {
+        const p = b[tr][tc];
+        if (p) {
+          if (colorOf(p) === byColor && (typeOf(p) === 'R' || typeOf(p) === 'Q')) return true;
+          break;
+        }
+        tr += dr; tc += dc;
+      }
+    }
+    for (const [dr, dc] of [[-1,-1],[-1,1],[1,-1],[1,1]]) {
+      let tr = r+dr, tc = c+dc;
+      while (inBounds(tr, tc)) {
+        const p = b[tr][tc];
+        if (p) {
+          if (colorOf(p) === byColor && (typeOf(p) === 'B' || typeOf(p) === 'Q')) return true;
+          break;
+        }
+        tr += dr; tc += dc;
+      }
+    }
+    return false;
+  }
+
+  function findKing(color, b = board) {
+    for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) {
+      if (b[r][c] === color + 'K') return [r, c];
+    }
+    return null;
+  }
+
+  function inCheck(color, b = board) {
+    const k = findKing(color, b);
+    if (!k) return false;
+    return isAttacked(k[0], k[1], enemy(color), b);
+  }
+
+  function simulate(move) {
+    const b = cloneBoard(board);
+    const [fr, fc] = move.from;
+    const [tr, tc] = move.to;
+    const piece = b[fr][fc];
+    b[tr][tc] = piece;
+    b[fr][fc] = null;
+    if (move.enPassant) {
+      const dir = colorOf(piece) === 'w' ? 1 : -1;
+      b[tr + dir][tc] = null;
+    }
+    if (move.castle) {
+      const row = tr;
+      if (move.castle === 'K') { b[row][5] = b[row][7]; b[row][7] = null; }
+      else { b[row][3] = b[row][0]; b[row][0] = null; }
+    }
+    if (move.promotion) b[tr][tc] = colorOf(piece) + move.promotion;
+    return b;
+  }
+
+  function legalMoves(r, c) {
+    const moves = pseudoMoves(r, c);
+    const piece = board[r][c];
+    if (!piece) return [];
+    const color = colorOf(piece);
+    return moves.filter(m => !inCheck(color, simulate(m)));
+  }
+
+  function allLegalMoves(color) {
+    const all = [];
+    for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) {
+      const p = board[r][c];
+      if (p && colorOf(p) === color) all.push(...legalMoves(r, c));
+    }
+    return all;
+  }
+
+  // ---------- State mutation (no DOM, no history) ----------
+  function applyRaw(move, promotionChoice) {
+    const [fr, fc] = move.from;
+    const [tr, tc] = move.to;
+    const piece = board[fr][fc];
+    const color = colorOf(piece);
+    const type = typeOf(piece);
+    const captured = board[tr][tc];
+
+    if (move.enPassant) {
+      const dir = color === 'w' ? 1 : -1;
+      board[tr + dir][tc] = null;
+    }
+    board[tr][tc] = piece;
+    board[fr][fc] = null;
+    if (move.castle) {
+      const row = tr;
+      if (move.castle === 'K') { board[row][5] = board[row][7]; board[row][7] = null; }
+      else { board[row][3] = board[row][0]; board[row][0] = null; }
+    }
+    if (move.promotion) board[tr][tc] = color + (promotionChoice || move.promotion);
+
+    if (type === 'K') { castling[color+'K'] = false; castling[color+'Q'] = false; }
+    if (type === 'R') {
+      const homeRow = color === 'w' ? 7 : 0;
+      if (fr === homeRow && fc === 0) castling[color+'Q'] = false;
+      if (fr === homeRow && fc === 7) castling[color+'K'] = false;
+    }
+    if (captured && typeOf(captured) === 'R') {
+      const ec = colorOf(captured);
+      const homeRow = ec === 'w' ? 7 : 0;
+      if (tr === homeRow && tc === 0) castling[ec+'Q'] = false;
+      if (tr === homeRow && tc === 7) castling[ec+'K'] = false;
+    }
+
+    if (move.doublePush) {
+      const dir = color === 'w' ? -1 : 1;
+      enPassant = [fr + dir, fc];
+    } else enPassant = null;
+
+    if (type === 'P' || captured || move.enPassant) halfmove = 0; else halfmove++;
+    if (color === 'b') fullmove++;
+
+    lastMove = { from:[fr,fc], to:[tr,tc] };
+    turn = enemy(color);
+  }
+
+  function makeMove(move, promotionChoice) {
+    history.push(snapshot());
+    const [fr, fc] = move.from;
+    const [tr, tc] = move.to;
+    const piece = board[fr][fc];
+    const captured = board[tr][tc];
+    const isCap = !!captured || !!move.enPassant;
+
+    applyRaw(move, promotionChoice);
+    performMoveDOM(move, piece, promotionChoice);
+
+    const promoted = move.promotion ? (promotionChoice || move.promotion) : null;
+    const san = buildSAN(move, piece, isCap, promoted);
+    moveLog.push({ color: colorOf(piece), san, num: colorOf(piece) === 'w' ? fullmove : fullmove - 1 });
+  }
+
+  function buildSAN(move, piece, captured, promoted) {
+    const type = typeOf(piece);
+    const [tr, tc] = move.to;
+    const oppColor = enemy(colorOf(piece));
+    if (move.castle === 'K') return 'O-O' + checkOrMateSuffix(oppColor);
+    if (move.castle === 'Q') return 'O-O-O' + checkOrMateSuffix(oppColor);
+    let san = '';
+    if (type === 'P') {
+      if (captured) san += FILES[move.from[1]] + 'x';
+      san += algebraic(tr, tc);
+      if (promoted) san += '=' + promoted;
+    } else {
+      san += type;
+      if (captured) san += 'x';
+      san += algebraic(tr, tc);
+    }
+    return san + checkOrMateSuffix(oppColor);
+  }
+
+  function checkOrMateSuffix(oppColor) {
+    if (!inCheck(oppColor)) return '';
+    return allLegalMoves(oppColor).length === 0 ? '#' : '+';
+  }
+
+  // ---------- AI ----------
+  function evaluate() {
+    let score = 0;
+    for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) {
+      const p = board[r][c];
+      if (!p) continue;
+      const color = colorOf(p);
+      const type = typeOf(p);
+      const val = PIECE_VALUE[type];
+      const pst = PST[type];
+      const pstVal = color === 'w' ? pst[r][c] : pst[7-r][c];
+      if (color === 'w') score += val + pstVal;
+      else score -= val + pstVal;
+    }
+    return score;
+  }
+
+  function orderMoves(moves) {
+    moves.sort((a, b) => {
+      const pa = board[a.to[0]][a.to[1]];
+      const pb = board[b.to[0]][b.to[1]];
+      const av = (a.capture && pa) ? PIECE_VALUE[typeOf(pa)] : (a.capture ? 100 : 0);
+      const bv = (b.capture && pb) ? PIECE_VALUE[typeOf(pb)] : (b.capture ? 100 : 0);
+      const ap = a.promotion ? PIECE_VALUE[a.promotion] : 0;
+      const bp = b.promotion ? PIECE_VALUE[b.promotion] : 0;
+      return (bv + bp) - (av + ap);
+    });
+  }
+
+  function minimax(depth, alpha, beta, maximizing) {
+    const moves = allLegalMoves(turn);
+    if (moves.length === 0) {
+      if (inCheck(turn)) return turn === 'w' ? -1000000 - depth : 1000000 + depth;
+      return 0;
+    }
+    if (depth === 0) return evaluate();
+    orderMoves(moves);
+    if (maximizing) {
+      let best = -Infinity;
+      for (const m of moves) {
+        const snap = snapshot();
+        applyRaw(m, m.promotion ? 'Q' : null);
+        const v = minimax(depth - 1, alpha, beta, false);
+        restore(snap);
+        if (v > best) best = v;
+        if (best > alpha) alpha = best;
+        if (alpha >= beta) break;
+      }
+      return best;
+    } else {
+      let best = Infinity;
+      for (const m of moves) {
+        const snap = snapshot();
+        applyRaw(m, m.promotion ? 'Q' : null);
+        const v = minimax(depth - 1, alpha, beta, true);
+        restore(snap);
+        if (v < best) best = v;
+        if (best < beta) beta = best;
+        if (alpha >= beta) break;
+      }
+      return best;
+    }
+  }
+
+  function pickAIMove() {
+    const moves = allLegalMoves(turn);
+    if (moves.length === 0) return null;
+    if (aiDifficulty === 'easy') {
+      const captures = moves.filter(m => m.capture);
+      if (captures.length > 0 && Math.random() < 0.5) {
+        return captures[Math.floor(Math.random() * captures.length)];
+      }
+      return moves[Math.floor(Math.random() * moves.length)];
+    }
+    const depth = aiDifficulty === 'medium' ? 2 : 3;
+    const aiColor = turn;
+    const maximizing = aiColor === 'w';
+    orderMoves(moves);
+    let bestMoves = [];
+    let bestVal = maximizing ? -Infinity : Infinity;
+    for (const m of moves) {
+      const snap = snapshot();
+      applyRaw(m, m.promotion ? 'Q' : null);
+      const v = minimax(depth - 1, -Infinity, Infinity, !maximizing);
+      restore(snap);
+      if (maximizing) {
+        if (v > bestVal) { bestVal = v; bestMoves = [m]; }
+        else if (v === bestVal) bestMoves.push(m);
+      } else {
+        if (v < bestVal) { bestVal = v; bestMoves = [m]; }
+        else if (v === bestVal) bestMoves.push(m);
+      }
+    }
+    return bestMoves[Math.floor(Math.random() * bestMoves.length)];
+  }
+
+  function maybeTriggerAI() {
+    if (!aiOn() || aiThinking) return;
+    if (turn !== aiSide) return;
+    if (allLegalMoves(turn).length === 0) return;
+    aiThinking = true;
+    statusEl.textContent = (aiSide === 'w' ? 'White' : 'Black') + ' (AI) thinking…';
+    statusEl.className = 'status thinking';
+    setTimeout(() => {
+      const m = pickAIMove();
+      if (m) makeMove(m, m.promotion ? 'Q' : null);
+      aiThinking = false;
+      render();
+    }, 80);
+  }
+
+  // ---------- DOM refs ----------
+  const boardEl = document.getElementById('board');
+  const squaresLayerEl = document.getElementById('squaresLayer');
+  const piecesLayerEl = document.getElementById('piecesLayer');
+  const indicatorsLayerEl = document.getElementById('indicatorsLayer');
+  const ranksEl = document.getElementById('ranks');
+  const filesEl = document.getElementById('files');
+  const statusEl = document.getElementById('status');
+  const movesEl = document.getElementById('moves');
+  const capByWhiteEl = document.getElementById('capByWhite');
+  const capByBlackEl = document.getElementById('capByBlack');
+  const promoModal = document.getElementById('promoModal');
+  const promoOptions = document.getElementById('promoOptions');
+
+  // ---------- Piece DOM management ----------
+  function pieceAt(r, c) {
+    return piecesLayerEl.querySelector(`.piece[data-r="${r}"][data-c="${c}"]`);
+  }
+
+  function setPieceTransform(el, row, col, instant) {
+    const dr = flipped ? 7 - row : row;
+    const dc = flipped ? 7 - col : col;
+    const t = `translate(${dc * 100}%, ${dr * 100}%)`;
+    if (instant) {
+      el.style.transition = 'none';
+      el.style.transform = t;
+      void el.offsetWidth;
+      el.style.transition = '';
+    } else {
+      el.style.transform = t;
+    }
+  }
+
+  function addPiece(type, row, col, animate) {
+    const el = document.createElement('div');
+    el.className = 'piece' + (animate ? ' appearing' : '');
+    el.dataset.r = row;
+    el.dataset.c = col;
+    el.dataset.type = type;
+    el.innerHTML = `<div class="piece-inner">${svgFor(type)}</div>`;
+    setPieceTransform(el, row, col, true);
+    el.addEventListener('click', (e) => {
+      e.stopPropagation();
+      onSquareClick(+el.dataset.r, +el.dataset.c);
+    });
+    piecesLayerEl.appendChild(el);
+    if (animate) setTimeout(() => el.classList.remove('appearing'), 400);
+    return el;
+  }
+
+  function rebuildPieces() {
+    piecesLayerEl.innerHTML = '';
+    for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) {
+      if (board[r][c]) addPiece(board[r][c], r, c, false);
+    }
+  }
+
+  function performMoveDOM(move, originalPieceCode, promotionChoice) {
+    const [fr, fc] = move.from;
+    const [tr, tc] = move.to;
+    const moverEl = pieceAt(fr, fc);
+    if (!moverEl) return;
+
+    let capturedEl = null;
+    if (move.enPassant) {
+      const dir = colorOf(originalPieceCode) === 'w' ? 1 : -1;
+      capturedEl = pieceAt(tr + dir, tc);
+    } else {
+      capturedEl = pieceAt(tr, tc);
+    }
+
+    let rookEl = null, rookDest = null;
+    if (move.castle) {
+      const row = tr;
+      if (move.castle === 'K') { rookEl = pieceAt(row, 7); rookDest = [row, 5]; }
+      else { rookEl = pieceAt(row, 0); rookDest = [row, 3]; }
+    }
+
+    if (capturedEl) {
+      capturedEl.dataset.r = -1;
+      capturedEl.dataset.c = -1;
+      capturedEl.classList.add('captured');
+      const toRemove = capturedEl;
+      setTimeout(() => toRemove.remove(), 320);
+    }
+
+    moverEl.classList.add('moving');
+    moverEl.dataset.r = tr;
+    moverEl.dataset.c = tc;
+    setPieceTransform(moverEl, tr, tc, false);
+    setTimeout(() => moverEl.classList.remove('moving'), 340);
+
+    if (move.promotion) {
+      const newCode = colorOf(originalPieceCode) + (promotionChoice || move.promotion);
+      setTimeout(() => {
+        moverEl.dataset.type = newCode;
+        moverEl.querySelector('.piece-inner').innerHTML = svgFor(newCode);
+        moverEl.classList.add('appearing');
+        setTimeout(() => moverEl.classList.remove('appearing'), 400);
+      }, 280);
+    }
+
+    if (rookEl && rookDest) {
+      rookEl.classList.add('moving');
+      rookEl.dataset.r = rookDest[0];
+      rookEl.dataset.c = rookDest[1];
+      setPieceTransform(rookEl, rookDest[0], rookDest[1], false);
+      setTimeout(() => rookEl.classList.remove('moving'), 340);
+    }
+  }
+
+  // ---------- UI rendering ----------
+  function renderSquares() {
+    squaresLayerEl.innerHTML = '';
+    ranksEl.innerHTML = '';
+    filesEl.innerHTML = '';
+    const rowOrder = flipped ? [7,6,5,4,3,2,1,0] : [0,1,2,3,4,5,6,7];
+    const colOrder = flipped ? [7,6,5,4,3,2,1,0] : [0,1,2,3,4,5,6,7];
+    for (const r of rowOrder) {
+      const d = document.createElement('div');
+      d.textContent = 8 - r;
+      ranksEl.appendChild(d);
+    }
+    for (const c of colOrder) {
+      const d = document.createElement('div');
+      d.textContent = FILES[c];
+      filesEl.appendChild(d);
+    }
+    let checkSquare = null;
+    if (inCheck(turn)) checkSquare = findKing(turn);
+    for (const r of rowOrder) {
+      for (const c of colOrder) {
+        const sq = document.createElement('div');
+        sq.className = 'sq ' + ((r + c) % 2 === 0 ? 'light' : 'dark');
+        if (selected && selected[0] === r && selected[1] === c) sq.classList.add('selected');
+        if (lastMove && ((lastMove.from[0]===r && lastMove.from[1]===c) || (lastMove.to[0]===r && lastMove.to[1]===c))) sq.classList.add('last-move');
+        if (checkSquare && checkSquare[0]===r && checkSquare[1]===c) sq.classList.add('in-check');
+        sq.dataset.r = r;
+        sq.dataset.c = c;
+        sq.addEventListener('click', () => onSquareClick(r, c));
+        squaresLayerEl.appendChild(sq);
+      }
+    }
+  }
+
+  function renderIndicators() {
+    indicatorsLayerEl.innerHTML = '';
+    for (const m of legalForSelected) {
+      const ind = document.createElement('div');
+      ind.className = 'move-indicator';
+      const isCap = m.capture || m.enPassant;
+      if (isCap) ind.classList.add('capture');
+      const dr = flipped ? 7 - m.to[0] : m.to[0];
+      const dc = flipped ? 7 - m.to[1] : m.to[1];
+      ind.style.transform = `translate(${dc * 100}%, ${dr * 100}%)`;
+      ind.style.setProperty('--final-transform', `translate(${dc * 100}%, ${dr * 100}%)`);
+      indicatorsLayerEl.appendChild(ind);
+    }
+  }
+
+  function updateSelectedPieceClass() {
+    piecesLayerEl.querySelectorAll('.piece.selected').forEach(p => p.classList.remove('selected'));
+    if (selected) {
+      const el = pieceAt(selected[0], selected[1]);
+      if (el) el.classList.add('selected');
+    }
+  }
+
+  function renderStatus() {
+    if (aiThinking) return;
+    const allMoves = allLegalMoves(turn);
+    let cls = '', txt = '';
+    if (allMoves.length === 0) {
+      txt = inCheck(turn)
+        ? '♔ Checkmate — ' + (turn === 'w' ? 'Black' : 'White') + ' wins!'
+        : '½–½ Stalemate';
+      cls = 'over';
+    } else if (inCheck(turn)) {
+      txt = (turn === 'w' ? 'White' : 'Black') + ' is in check';
+      cls = 'check';
+    } else {
+      const who = turn === 'w' ? 'White' : 'Black';
+      const tag = aiOn() && turn === aiSide ? ' (AI)' : '';
+      txt = who + tag + ' to move';
+    }
+    statusEl.textContent = txt;
+    statusEl.className = 'status ' + cls;
+  }
+
+  function renderHistory() {
+    movesEl.innerHTML = '';
+    for (let i = 0; i < moveLog.length; i += 2) {
+      const numEl = document.createElement('div');
+      numEl.className = 'num';
+      numEl.textContent = (Math.floor(i/2) + 1) + '.';
+      movesEl.appendChild(numEl);
+      const w = document.createElement('div');
+      w.className = 'mv';
+      w.textContent = moveLog[i] ? moveLog[i].san : '';
+      movesEl.appendChild(w);
+      const b = document.createElement('div');
+      b.className = 'mv';
+      b.textContent = moveLog[i+1] ? moveLog[i+1].san : '';
+      movesEl.appendChild(b);
+    }
+    movesEl.parentElement.scrollTop = movesEl.parentElement.scrollHeight;
+  }
+
+  function renderCaptured() {
+    const startCounts = { P:8, N:2, B:2, R:2, Q:1, K:1 };
+    const remaining = { w: {P:0,N:0,B:0,R:0,Q:0,K:0}, b: {P:0,N:0,B:0,R:0,Q:0,K:0} };
+    for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) {
+      const p = board[r][c];
+      if (p) remaining[colorOf(p)][typeOf(p)]++;
+    }
+    capByWhiteEl.innerHTML = '';
+    capByBlackEl.innerHTML = '';
+    for (const t of ['Q','R','B','N','P']) {
+      const lostB = Math.max(0, startCounts[t] - remaining.b[t]);
+      const lostW = Math.max(0, startCounts[t] - remaining.w[t]);
+      for (let i = 0; i < lostB; i++) capByWhiteEl.insertAdjacentHTML('beforeend', `<span class="cap-piece">${svgFor('b'+t)}</span>`);
+      for (let i = 0; i < lostW; i++) capByBlackEl.insertAdjacentHTML('beforeend', `<span class="cap-piece">${svgFor('w'+t)}</span>`);
+    }
+  }
+
+  function render() {
+    renderSquares();
+    renderIndicators();
+    updateSelectedPieceClass();
+    renderStatus();
+    renderHistory();
+    renderCaptured();
+  }
+
+  // ---------- Interaction ----------
+  function onSquareClick(r, c) {
+    if (pendingPromotion || aiThinking) return;
+    if (aiOn() && turn === aiSide) return;
+    const piece = board[r][c];
+    if (allLegalMoves(turn).length === 0) return;
+
+    if (selected) {
+      const move = legalForSelected.find(m => m.to[0] === r && m.to[1] === c);
+      if (move) {
+        const promoVariants = legalForSelected.filter(m => m.to[0] === r && m.to[1] === c && m.promotion);
+        if (promoVariants.length > 0) {
+          showPromotion(promoVariants);
+          return;
+        }
+        makeMove(move);
+        selected = null;
+        legalForSelected = [];
+        render();
+        maybeTriggerAI();
+        return;
+      }
+      if (piece && colorOf(piece) === turn) {
+        selected = [r, c];
+        legalForSelected = legalMoves(r, c);
+        render();
+        return;
+      }
+      selected = null;
+      legalForSelected = [];
+      render();
+      return;
+    }
+
+    if (piece && colorOf(piece) === turn) {
+      selected = [r, c];
+      legalForSelected = legalMoves(r, c);
+      render();
+    }
+  }
+
+  function showPromotion(variants) {
+    pendingPromotion = variants;
+    promoOptions.innerHTML = '';
+    const color = colorOf(board[variants[0].from[0]][variants[0].from[1]]);
+    for (const t of ['Q','R','B','N']) {
+      const v = variants.find(m => m.promotion === t);
+      if (!v) continue;
+      const btn = document.createElement('button');
+      btn.innerHTML = svgFor(color + t);
+      btn.addEventListener('click', () => {
+        makeMove(v, t);
+        pendingPromotion = null;
+        selected = null;
+        legalForSelected = [];
+        promoModal.classList.remove('show');
+        render();
+        maybeTriggerAI();
+      });
+      promoOptions.appendChild(btn);
+    }
+    promoModal.classList.add('show');
+  }
+
+  function undo() {
+    if (history.length === 0 || aiThinking) return;
+    restore(history.pop());
+    if (aiOn() && turn === aiSide && history.length > 0) restore(history.pop());
+    selected = null;
+    legalForSelected = [];
+    rebuildPieces();
+    render();
+    if (aiOn() && turn === aiSide) maybeTriggerAI();
+  }
+
+  // ---------- Event wiring ----------
+  document.getElementById('newGame').addEventListener('click', () => {
+    if (moveLog.length === 0 || confirm('Start a new game?')) newGame();
+  });
+  document.getElementById('undo').addEventListener('click', undo);
+  document.getElementById('flip').addEventListener('click', () => {
+    flipped = !flipped;
+    piecesLayerEl.querySelectorAll('.piece').forEach(el => {
+      setPieceTransform(el, +el.dataset.r, +el.dataset.c, false);
+    });
+    render();
+  });
+  document.getElementById('aiDifficulty').addEventListener('change', (e) => {
+    aiDifficulty = e.target.value;
+    render();
+    maybeTriggerAI();
+  });
+  document.getElementById('aiSide').addEventListener('change', (e) => {
+    aiSide = e.target.value;
+    flipped = (aiOn() && aiSide === 'w');
+    piecesLayerEl.querySelectorAll('.piece').forEach(el => {
+      setPieceTransform(el, +el.dataset.r, +el.dataset.c, false);
+    });
+    render();
+    maybeTriggerAI();
+  });
+
+  newGame();
+})();
+</script>
+</body>
+</html>
